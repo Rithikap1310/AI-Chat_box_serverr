@@ -297,6 +297,46 @@ const resolveNullEntity = (intent, userInput) => {
 };
 
 /* ────────────────────────────────────────────────
+   GENERAL AI RESPONSE (Fallback when DB not used)
+──────────────────────────────────────────────── */
+const generateAIResponse = async (userInput) => {
+  try {
+    const response = await axios.post(
+      process.env.AI_ENDPOINT,
+      {
+        model: process.env.AI_MODEL,
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are a helpful assistant. Answer the user's question in about 4 short lines."
+          },
+          {
+            role: "user",
+            content: userInput
+          }
+        ],
+        temperature: 0.5
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+          "Content-Type": "application/json",
+          "HTTP-Referer": "http://localhost:3000",
+          "X-Title": "RealEstateSearch"
+        }
+      }
+    );
+
+    return response?.data?.choices?.[0]?.message?.content || "";
+  } catch (err) {
+    console.error("Fallback AI error:", err.message);
+    return "Sorry, I couldn't answer that right now.";
+  }
+};
+
+
+/* ────────────────────────────────────────────────
    MAIN INTENT EXTRACTION
 ──────────────────────────────────────────────── */
 export const extractGlobalIntent = async (userInput) => {
@@ -532,9 +572,25 @@ Return ONLY valid JSON:
     const dateFixed = normalizeNewsDate(latestNewsFixed);
     const entityResolved = resolveNullEntity(dateFixed, userInput);
 
+    // console.log("Final extracted intent:", JSON.stringify(entityResolved, null, 2));
+    // return entityResolved;
     console.log("Final extracted intent:", JSON.stringify(entityResolved, null, 2));
-    return entityResolved;
 
+      /* ────────────────────────────────────────────────
+        FALLBACK: If query doesn't map to DB
+      ──────────────────────────────────────────────── */
+      if (!entityResolved?.entity) {
+        const aiAnswer = await generateAIResponse(userInput);
+
+        return {
+          entity: "ai_response",
+          filters: {},
+          keywords: [],
+          answer: aiAnswer
+        };
+      }
+
+      return entityResolved;
   } catch (error) {
     if (error.response) {
       console.error("AI Status:", error.response.status);
